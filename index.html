@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TIVA 輸注速率計算器</title>
+<meta name="claude:search" content="A step-by-step TIVA infusion calculator: choose IVG sedation or general anaesthesia (GM or GE), pick a hypnotic and opioid combination of Propofol, Byfavo (remimazolam), Alfentanil and Remifentanil (with a helper that suggests combinations by clinical situation), then set maintenance doses from reference ranges and read the syringe pump rate in mL/hr. Ends with a stop-time reference table and an end-of-case planner. Styled like an infusion pump display with syringe-label colours.">
+<meta name="theme-color" content="#0d1512">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TIVA">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* VOICE: clinical, quiet, exact — a bedside tool on a phone.
+   IDEA: a syringe pump face plus ISO syringe-label colours (induction yellow, opioid blue, benzodiazepine orange).
+   PICTURE: each drug card carries a dark pump display with a huge mL/hr readout.
+   COLOUR and TYPE: off-white / near-black, label colour per drug; Archivo numbers, Noto Sans TC text.
+   LAYOUT: weight bar, then numbered steps 1 → 2 → 3 → 4 down one column; drug cards side by side when wide. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f1,#101112);--card:light-dark(#fff,#1a1c1e);--ink:light-dark(#141414,#ececea);--mute:light-dark(#5d6166,#a3a8ad);--line:light-dark(#dcdcd6,#2e3236);--warn:light-dark(#b45309,#fbbf24);--lcd:#0d1512;--lab:#ffe600;--labink:#141414}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","Archivo",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,14px)}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #2f7cf6;outline-offset:2px}
+[data-cls=y]{--lab:#ffe600;--labink:#141414}[data-cls=b]{--lab:#71c5e8;--labink:#0d1a22}[data-cls=o]{--lab:#ff8a1f;--labink:#1d1003}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding:18px 0 14px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
+.top .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;justify-content:space-between}
+h1{font-size:clamp(22px,3.4vw,32px);line-height:1.08;margin:0;font-weight:700}
+h1 small{display:block;font:500 13px/1.4 "Archivo",sans-serif;color:var(--mute);margin-top:4px}
+.wt{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.wtbox{display:flex;align-items:baseline;gap:6px;border:2px solid var(--ink);border-radius:10px;padding:0 10px;background:var(--bg)}
+.wtbox label{font-size:13px;color:var(--mute)}
+.wtbox input{width:4ch;border:0;background:none;font:700 26px/1.3 "Archivo",sans-serif;text-align:right;padding:2px 0}
+.wtbox input:focus{outline:none}.wtbox:focus-within{outline:3px solid #2f7cf6;outline-offset:2px}
+.chip{min-height:44px;min-width:44px;padding:0 10px;border-radius:22px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-family:"Archivo",sans-serif}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+@media(max-width:600px){.top{position:static}}
+</style>
+<header class="top">
+  <div class="wrap">
+    <h1>TIVA 輸注速率計算器<small>IVG · GM · GE — Propofol · Byfavo · Alfentanil · Remifentanil</small></h1>
+    <div class="wt">
+      <div class="wtbox"><label for="wt">體重</label><input id="wt" type="number" inputmode="decimal" min="1" step="0.1"><span>kg</span></div>
+      <span id="wtchips" style="display:flex;flex-wrap:wrap;gap:4px"></span>
+    </div>
+  </div>
+</header>
+
+<style>
+.step{padding:22px 0 4px}
+.sh{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+.sh b{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--ink);color:var(--bg);font:800 17px "Archivo",sans-serif}
+h2{font-size:22px;line-height:1.2;margin:0}.sh span{font-size:14px;color:var(--mute)}
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mode{min-height:92px;text-align:left;padding:12px 16px;border-radius:14px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+.mode b{display:block;font:800 30px/1.1 "Archivo",sans-serif;font-stretch:112%}.mode span{display:block;font-size:14px;color:var(--mute)}
+.mode[aria-pressed=true]{border:2px solid var(--ink);padding:11px 15px;box-shadow:inset 0 -6px 0 var(--ink)}
+@media(max-width:520px){.mode{min-height:76px;padding:10px 12px}.mode b{font-size:24px}.mode[aria-pressed=true]{padding:9px 11px}}
+.banner{margin-top:10px;padding:12px 14px;border-radius:12px;border:1px solid var(--warn);color:var(--ink);font-size:14px;background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.combos{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.combo{text-align:left;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);cursor:pointer;min-height:44px}
+.combo[aria-pressed=true]{border:2px solid var(--ink);padding:11px 13px}
+.pills{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.pill{font:700 13px "Archivo",sans-serif;padding:2px 8px;border-radius:6px;background:var(--lab);color:var(--labink)}
+.combo small{display:block;font-size:13px;color:var(--mute);line-height:1.45}
+.cnote{margin-top:10px;font-size:14px;color:var(--mute)}
+</style>
+<section class="wrap step">
+  <div class="sh"><b>1</b><h2>麻醉方式</h2></div>
+  <div class="modes" id="modes"></div>
+  <div class="banner" id="mbanner" hidden></div>
+</section>
+<section class="wrap step">
+  <div class="sh"><b>2</b><h2>藥物組合</h2><span>睡覺藥 ＋ 止痛藥</span></div>
+  <div class="combos" id="combos"></div>
+  <p class="cnote" id="cnote"></p>
+  <style>
+  .sit{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 16px 12px}
+  .sit summary{font-weight:700;font-size:17px;color:var(--ink);min-height:48px}
+  .sit ul{list-style:none;margin:0;padding:0}
+  .sit li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:6px 14px;padding:10px 0;border-top:1px solid var(--line);align-items:center;font-size:15px}
+  .sit li div{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .sb{min-height:40px;padding:0 12px;border-radius:20px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font:600 14px "Archivo","Noto Sans TC",sans-serif;white-space:nowrap}
+  .sb[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .sit small{display:block;font-size:13px;color:var(--mute);width:100%}
+  @media(max-width:600px){.sit li{grid-template-columns:minmax(0,1fr)}}
+  </style>
+  <details class="sit" id="sitbox" open><summary>不知道選哪個？依臨床情境選擇組合</summary><ul id="sit"></ul>
+    <p class="cap">一般診所短時間麻醉，可優先熟悉 Propofol＋Alfentanil 與 Byfavo＋Remifentanil 兩種雙藥搭配；三藥搭配保留給有明確臨床目的的情況。</p></details>
+</section>
+
+<style>
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.label{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--lab);color:var(--labink);border-radius:10px;padding:9px 14px;margin:-4px -4px 14px}
+.label b{font:800 21px/1.1 "Archivo",sans-serif;font-stretch:112%}.label span{font-size:13px;font-weight:500}
+.h{font-size:13px;font-weight:500;color:var(--mute);margin:14px 0 6px}
+.opts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.opt{min-height:44px;padding:3px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;text-align:left;line-height:1.2}
+.opt b{font:700 14px "Archivo",sans-serif;white-space:nowrap}.opt small{display:block;font-size:11.5px;color:var(--mute)}
+.opt[aria-pressed=true]{border:2px solid var(--ink);padding:2px 9px;background:var(--card)}
+.cc{width:6.5em;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 8px;background:var(--bg);font-size:16px}
+.rg{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px;background:var(--bg)}
+.rg .t{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;font:700 16px "Archivo",sans-serif}
+.rg .t em{font-style:normal;color:var(--mute);font-weight:600}
+.rg small{display:block;font-size:12.5px;color:var(--mute);margin:2px 0 6px}
+.rg .opts button{min-height:40px;padding:0 12px;border-radius:20px;border:1px solid var(--line);background:var(--card);cursor:pointer;font:600 14px "Archivo",sans-serif}
+.rg .opts button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.meter{position:relative;height:8px;border-radius:4px;background:color-mix(in srgb,var(--lab) 45%,var(--line));margin:10px 6px 2px}
+.meter i{position:absolute;top:-5px;width:4px;height:18px;border-radius:2px;background:var(--ink);transform:translateX(-50%)}
+.oor{color:var(--warn);font-size:13px;font-weight:700;margin-top:6px}
+.none{font-size:14px;padding:10px 12px;border-radius:12px;border:1px dashed var(--line);margin-top:8px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{min-height:44px;padding:0 12px;border:0;background:var(--bg);cursor:pointer;white-space:nowrap;font-family:"Archivo",sans-serif;font-size:14px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px}
+.io label{display:block;font-size:13px;font-weight:500;color:var(--mute);margin-bottom:4px}
+.io div{display:flex;align-items:baseline;gap:4px;border:2px solid var(--line);border-radius:12px;padding:2px 10px;background:var(--bg)}
+.io div:focus-within{border-color:var(--ink)}
+.io input{width:100%;border:0;background:none;font:700 22px/1.3 "Archivo",sans-serif;padding:4px 0}.io input:focus{outline:none}
+.io span{font-size:12px;color:var(--mute);white-space:nowrap}
+.pump{margin-top:12px;background:var(--lcd);color:#e9f5ee;border-radius:14px;padding:14px 16px;border-top:6px solid var(--lab)}
+.big{font:800 clamp(48px,9vw,72px)/1 "Archivo",sans-serif;font-stretch:115%;white-space:nowrap;color:#f4fff8}
+.big small{font-size:.3em;font-weight:600;color:#9fb5aa;margin-left:.2em}
+.prow{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font:600 14px "Archivo",sans-serif;color:#9fb5aa}.prow b{color:#f4fff8}
+.ind{margin:0;padding:0;list-style:none}
+.ind li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.ind li b{font:700 14.5px "Archivo",sans-serif;text-align:right;white-space:nowrap}
+.ind li.x{grid-template-columns:minmax(0,1fr)}
+.notes{margin:10px 0 0;padding-left:1.1em;font-size:13.5px;color:var(--mute)}.notes li{margin:3px 0}
+details{margin-top:10px;font-size:14px}summary{cursor:pointer;min-height:40px;display:flex;align-items:center;color:var(--mute)}
+.vo{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px;font:600 14px "Archivo",sans-serif}
+</style>
+<section class="wrap step">
+  <div class="sh"><b>3</b><h2>維持劑量與 pump 速率</h2><span>點選參考劑量，或直接輸入劑量／mL/hr</span></div>
+  <div class="cards" id="cards"></div>
+</section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:13px;font-weight:500;color:var(--mute)}
+td.n{font-family:"Archivo",sans-serif;white-space:nowrap}
+tr.on td{background:color-mix(in srgb,var(--lab) 35%,transparent)}
+.drug{display:flex;gap:8px;align-items:center;font:700 15px "Archivo",sans-serif;white-space:nowrap}.drug i{width:8px;height:22px;border-radius:3px;background:var(--lab)}
+.two{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;margin-top:14px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.plan{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px}
+.plan .io{flex:1 1 150px}.plan .io input{font-size:20px}
+.cap{font-size:13px;color:var(--mute);margin:8px 0 0}
+h3{font-size:17px;margin:0 0 8px}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute);font-size:13px}}
+</style>
+<section class="wrap step">
+  <div class="sh"><b>4</b><h2>停藥時間參考</h2><span id="stopsub"></span></div>
+  <div class="card">
+    <table class="stack"><thead><tr><th>藥物</th><th>術末停藥策略</th><th>預計時間</th></tr></thead><tbody id="stopt"></tbody></table>
+  </div>
+  <div class="two">
+    <div class="card" id="alfcard">
+      <h3>Alfentanil：依輸注時間決定提前停藥</h3>
+      <div class="plan">
+        <div class="io"><label for="adur">Alfentanil 已／預計輸注時間</label><div><input id="adur" type="number" inputmode="numeric" min="0" placeholder="例如 90"><span>min</span></div></div>
+        <div class="io"><label for="endt">預計手術結束</label><div><input id="endt" type="time"></div></div>
+      </div>
+      <table><thead><tr><th>持續輸注時間</th><th>建議於手術結束前停藥</th></tr></thead><tbody id="alft"></tbody></table>
+      <p class="cap">依藥物動力學整理的臨床估計，並非經研究驗證的固定時間表。BJA TIVA 指引：術畢前 20–40 分鐘停止；FDA 仿單：全麻結束前至少 10–15 分鐘。高齡、肝功能不全、高濃度輸注考慮更早調降。</p>
+    </div>
+    <div class="card">
+      <h3>輸注約 4 小時後的 CSHT</h3>
+      <table><thead><tr><th>藥物</th><th>停藥後血漿濃度下降 50%</th></tr></thead><tbody>
+        <tr><td>Remifentanil</td><td class="n">3–5 min</td></tr><tr><td>Sufentanil</td><td class="n">33.9 min</td></tr>
+        <tr><td>Alfentanil</td><td class="n">58.2 min</td></tr><tr><td>Fentanyl</td><td class="n">262.5 min</td></tr></tbody></table>
+      <p class="cap">CSHT 為藥物動力學估計值，不等於甦醒或拔管時間（BJA TIVA 指引 Table 4）。拔管前確認意識、自主呼吸、EtCO₂、氣道保護能力及 TOF ratio ≥ 0.9。</p>
+    </div>
+  </div>
+</section>
+
+<style>
+.dash{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+.copy{min-height:44px;padding:0 16px;border-radius:10px;border:2px solid var(--ink);background:var(--card);cursor:pointer;font-weight:500}
+#cmsg{font-size:13px;color:var(--mute);margin-left:8px}
+footer{padding:18px 0 44px;font-size:13px;color:var(--mute)}
+</style>
+<section class="wrap step">
+  <div class="card dash"><div id="sumtxt" style="font:600 14px/1.6 'Archivo','Noto Sans TC',sans-serif;white-space:pre-line"></div>
+    <div><button class="copy" id="copy">複製目前設定</button><span id="cmsg" role="status"></span></div></div>
+</section>
+<footer class="wrap">
+  <p><b>使用注意：</b>參考劑量整理自 Miller’s Anesthesia 10E、FDA 仿單（Propofol、Ultiva、Alfenta）、台灣 Byfavo 仿單（2026-01-23 版）、BJA TIVA 指引及 2022–2026 臨床研究，分別標示「仿單／研究／常用」。範圍為單一成人（ASA I–II）參考，合併用藥時須減量、從低劑量開始滴定，不代表安全上下限或個別處方。本工具為手動輸注換算，不是 TCI 模擬器。使用前請核對藥液濃度、給藥體重與 pump 設定。</p>
+</footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const D={
+ propofol:{name:'Propofol',sub:'Diprivan',cls:'y',cu:'mg/mL',b:'mg',conc:[[10,'1%'],[20,'2%']],c0:10,
+  units:[{l:'μg/kg/min',f:(d,w)=>d*w*.06,g:(a,w)=>a/(w*.06)},{l:'mg/kg/hr',f:(d,w)=>d*w,g:(a,w)=>a/w}]},
+ byfavo:{name:'Byfavo',sub:'Remimazolam',cls:'o',cu:'mg/mL',b:'mg',conc:[[1,'全麻'],[2,'全麻'],[2.5,'鎮靜'],[5,'初步溶解']],c0:2,vial:20,
+  units:[{l:'mg/kg/hr',f:(d,w)=>d*w,g:(a,w)=>a/w},{l:'mg/min',f:d=>d*60,g:a=>a/60,nw:1}]},
+ alfen:{name:'Alfentanil',sub:'Rapifen',cls:'b',cu:'μg/mL',b:'μg',conc:[[50,'稀釋'],[100,'稀釋'],[250,'稀釋'],[500,'原液']],c0:100,
+  units:[{l:'μg/kg/min',f:(d,w)=>d*w*60,g:(a,w)=>a/(w*60)},{l:'μg/kg/hr',f:(d,w)=>d*w,g:(a,w)=>a/w}]},
+ remi:{name:'Remifentanil',sub:'Ultiva',cls:'b',cu:'μg/mL',b:'μg',conc:[[20,'1 mg/50 mL'],[25,'1 mg/40 mL'],[40,'2 mg/50 mL'],[50,'2 mg/40 mL'],[100,'5 mg/50 mL']],c0:50,
+  units:[{l:'μg/kg/min',f:(d,w)=>d*w*60,g:(a,w)=>a/(w*60)},{l:'μg/kg/hr',f:(d,w)=>d*w,g:(a,w)=>a/w}]}
+};
+const MODES=[['ivg','IVG','鎮靜麻醉・保留自主呼吸'],['gm','GM','全身麻醉'],['ge','GE','全身麻醉']];
+const COMBOS={
+ PA:{d:['propofol','alfen'],p:'短時間手術方便，具一定殘餘止痛',c:'低血壓、呼吸抑制、Alfentanil 累積'},
+ PR:{d:['propofol','remi'],p:'經典 TIVA，容易因應手術刺激調整',c:'Apnea、bradycardia、術後止痛銜接'},
+ BA:{d:['byfavo','alfen'],p:'短時間處置，血流動力通常較穩定',c:'殘餘 opioid 呼吸抑制'},
+ BR:{d:['byfavo','remi'],p:'血流動力較穩定，兩者均可快速消退',c:'呼吸抑制、甦醒個體差異'},
+ PBA:{d:['propofol','byfavo','alfen'],p:'理論上可減少 Propofol 需求',c:'三藥協同抑制呼吸，缺乏標準化劑量'},
+ PBR:{d:['propofol','byfavo','remi'],p:'可減少 Propofol 用量，已有部分研究',c:'需同時評估催眠深度與止痛，避免過度給藥'}
+};
+const tri=c=>c.length===3;
+// spec: maintenance ranges (r), induction/bolus (i), notes (n)
+function spec(g,k,c){
+ const T=tri(c),s={r:[],i:[],n:[]};
+ if(g==='ga'){
+  if(k==='propofol'){
+   if(!T){s.r=[{lo:100,hi:200,u:0,src:'Miller 10E／仿單'}];s.i=[{t:'kg',lo:1.5,hi:2.5,l:'誘導'}]}
+   else{s.n.push(c==='PBR'?'研究以 Propofol TCI 0.6–3 μg/mL 維持（合併 Byfavo 0.1–0.2 mg/kg/hr、Remifentanil TCI 2–3 ng/mL），沒有對應的手動輸注劑量，請由低劑量滴定。':'沒有研究支持的固定三藥比例。選一個主要催眠藥，另一個低劑量作輔助；不建議任意各減半。');
+    s.i=[{t:'x',l:'共同誘導：Byfavo 低劑量（研究 5 mg）後，以 Propofol 滴定至意識消失'}]}
+  }
+  if(k==='byfavo'){
+   if(!T){s.r=[{lo:.1,hi:2.5,u:1,st:1,src:'台灣仿單（起始 1 mg/min）'}];if(c==='BR')s.r.push({lo:1,hi:2,u:0,src:'研究常用'});
+    s.i=[{t:'rate',lo:6,hi:12,u:1,l:'誘導 6 mg/min 至意識消失（最高 12 mg/min）'},{t:'x',l:'誘導常見總量 10–40 mg'},{t:'abs',lo:6,hi:6,l:'追加 bolus：>1 分鐘給完，間隔 ≥5 分鐘，60 分鐘內 ≤3 次'}];
+    s.n.push('1 mg/min ≠ 1 mg/kg/hr；體重輕的病人以固定 mg/min 給藥時，每公斤劑量相對較高。','術末前約 15 分鐘可逐漸調降。')}
+   else{s.r=[{lo:.1,hi:.2,u:0,src:'研究（輔助催眠）'}];s.i=[{t:'abs',lo:5,hi:5,l:'共同誘導（研究）'}];s.n.push('作為輔助催眠藥時，劑量遠低於單獨作為主要催眠藥。')}
+   s.n.push('與 Lactated Ringer’s、Acetated Ringer’s 不相容。')
+  }
+  if(k==='alfen'){s.r=[{lo:.5,hi:2,u:0,src:'Miller 10E'}];s.i=[{t:'kg',lo:10,hi:30,l:'誘導／插管'},{t:'kg',lo:5,hi:10,l:'短時間手術追加 bolus'}];
+   s.n.push('快速 bolus 易造成胸壁僵硬。');if(c!=='PA')s.n.push(T?'依手術疼痛刺激滴定，優先強化局部麻醉。':'此組合的全麻範圍依個別藥物整理，直接證據較少，合併時通常需減量。')}
+  if(k==='remi'){
+   if(c==='PR'){s.r=[{lo:.1,hi:.25,u:0,src:'常用，依刺激調整'}];s.i=[{t:'rate',lo:.5,hi:1,u:0,l:'持續輸注誘導'}]}
+   else if(c==='BR'){s.r=[{lo:.1,hi:.2,u:0,src:'常用'}];s.i=[{t:'x',l:'誘導：依插管刺激滴定'}]}
+   else{s.r=[{lo:.1,hi:.2,u:0,st:.2,src:'研究：前 10 分鐘 0.2，之後 0.1'}];s.i=[{t:'rate',lo:.2,hi:.2,u:0,l:'前 10 分鐘'}]}
+   s.n.push('停藥後作用消退快，須提前安排術後止痛。')
+  }
+ }else{
+  if(k==='propofol'){s.r=[{lo:25,hi:75,u:0,src:'MAC 仿單'}];s.i=[{t:'kg',lo:.5,hi:.5,l:'鎮靜誘導，緩慢給予並依反應滴定'}];
+   s.n.push(T?'三藥併用時從低劑量開始，Byfavo 只作低劑量輔助。':'合併 opioid 時往低劑量調整。')}
+  if(k==='byfavo'){
+   if(c==='BR')s.r=[{lo:.2,hi:.6,u:0,st:.2,src:'清醒纖維插管 RCT（0.2 安全性較佳）'}];
+   else s.n.push('短時間處置以間歇 bolus 為主，沒有建議的持續輸注劑量。');
+   s.i=[{t:'abs',lo:2.5,hi:5,l:'初始鎮靜（≥1 分鐘給完）'},{t:'abs',lo:1.25,hi:2.5,l:'追加（間隔 ≥2 分鐘）'}];
+   if(c==='BA')s.i.push({t:'kg',lo:.2,hi:.2,l:'胃鏡研究劑量（合併 Alfentanil 10 μg/kg）'});
+   s.n.push('仿單 opioid 合併試驗主要使用 Fentanyl；必要時可用 Flumazenil 逆轉，但不會解除 Propofol 與 opioid 作用。')
+  }
+  if(k==='alfen'){s.r=[{lo:.25,hi:1,u:0,src:'MAC 仿單，合併催眠藥須審慎減量'}];s.i=[{t:'kg',lo:3,hi:8,l:'初始止痛（MAC 仿單）'}];
+   if(c==='BA')s.i.push({t:'kg',lo:10,hi:10,l:'胃鏡研究劑量（合併 Remimazolam 0.2 mg/kg）'});
+   s.n.push('局部麻醉充分時可改間歇追加，減少持續輸注累積。')}
+  if(k==='remi'){s.r=[{lo:.05,hi:.05,u:0,src:'MAC 仿單起始參考（block 後）'}];s.i=[{t:'x',l:'合併催眠藥、保留自主呼吸時避免常規 bolus'}];
+   s.n.push('調整後很快生效，也可能快速發生 apnea。');if(c==='BR')s.n.push('清醒纖維插管 RCT：Remifentanil 0.05 μg/kg/min 合併 Remimazolam 0.2–0.6 mg/kg/hr。')}
+ }
+ return s;
+}
+const STOP={ga:{propofol:['接近手術結束，依麻醉深度調降；維持足夠催眠至刺激結束',0,0],byfavo:['術末前約 15 分鐘開始逐漸調降；必要時 Flumazenil 逆轉',15,15],alfen:['持續輸注一般提前 20–40 分鐘評估停藥；輸注越久越要注意累積',40,20],remi:['接近最後疼痛刺激結束時停藥；提前安排術後止痛',0,0]},
+ ivg:{propofol:['接近處置結束再調降',0,0],byfavo:['視剩餘刺激及累積劑量停止追加',null],alfen:['依累積量提早停藥；可改間歇追加減少累積',null],remi:['接近最後疼痛刺激結束時，依呼吸狀況調降或停藥',0,0]}};
+const ALF=[[0,30,'< 30 分鐘','10–15 min',15,10],[30,60,'30–60 分鐘','15–20 min',20,15],[60,120,'1–2 小時','20–30 min',30,20],[120,180,'2–3 小時','30–40 min',40,30],[240,1e9,'> 4 小時','考慮提前 40–60 min',60,40]];
+
+let S={wt:60,mode:'ge',combo:'PR',d:{},adur:'',endt:''};
+for(const k in D)S.d[k]={c:D[k].c0,u:0,dose:NaN,rate:NaN,lead:'dose',vol:''};
+try{const s=JSON.parse(localStorage.getItem('tiva-calc-v2'));if(s&&s.d){for(const x of ['wt','mode','combo','adur','endt'])if(s[x]!=null)S[x]=s[x];for(const k in D)if(s.d[k])Object.assign(S.d[k],s.d[k])}}catch(e){}
+if(!COMBOS[S.combo])S.combo='PR';
+const save=()=>{try{localStorage.setItem('tiva-calc-v2',JSON.stringify(S))}catch(e){}};
+const G=()=>S.mode==='ivg'?'ivg':'ga';
+const r=(x,dp)=>isFinite(x)?(+x.toFixed(dp)).toLocaleString('en-US',{maximumFractionDigits:dp}):'—';
+const sm=x=>!isFinite(x)?'—':r(x,Math.abs(x)<1?3:Math.abs(x)<10?2:Math.abs(x)<1000?1:0);
+const rg=(a,b,f)=>a===b?f(a):f(a)+'–'+f(b);
+const amt=(a,b)=>b==='μg'&&a>=1000?sm(a/1000)+' mg':sm(a)+' '+b;
+const fv=x=>isFinite(x)?+(+x).toFixed(4):'';
+
+function calc(k){const s=S.d[k],u=D[k].units[s.u],w=S.wt;let A;
+ if(s.lead==='dose'){A=u.f(s.dose,w);s.rate=s.c>0?A/s.c:NaN}else{A=s.rate*s.c;s.dose=u.g(A,w)}return A}
+function defaults(){const c=S.combo;for(const k of COMBOS[c].d){const sp=spec(G(),k,c),s=S.d[k],q=sp.r[0];s.lead='dose';
+ if(q){s.u=q.u;s.dose=q.st!=null?q.st:q.lo}else{s.u=0;s.dose=NaN}}}
+
+function build(){
+ $('modes').innerHTML=MODES.map(([k,t,s])=>`<button class="mode" data-mode="${k}" aria-pressed="${S.mode===k}"><b>${t}</b><span>${s}</span></button>`).join('');
+ const b=$('mbanner');b.hidden=G()!=='ivg';b.textContent='保留自主呼吸：須持續 capnography 與 SpO₂ 監測，並能立即救援氣道及正壓通氣。合併用藥從較低劑量開始，不應將兩藥的完整仿單劑量直接疊加。';
+ $('combos').innerHTML=Object.entries(COMBOS).map(([k,o])=>`<button class="combo" data-combo="${k}" aria-pressed="${S.combo===k}"><div class="pills">${o.d.map(d=>`<span class="pill" data-cls="${D[d].cls}">${D[d].name}</span>`).join('<span>＋</span>')}</div><small>優勢：${o.p}</small><small>注意：${o.c}</small></button>`).join('');
+ const SIT=[['短時間處置、希望保有部分殘餘止痛',['PA']],['短時間處置、擔心 Propofol 低血壓',['BA']],['手術刺激變化大',['PR']],['長時間 TIVA、希望快速甦醒',['PR','BR']],
+  ['血流動力較脆弱',['BA','BR'],'考慮 Byfavo 為主要催眠藥'],['希望減少 Propofol 總用量',['PBA','PBR'],'低劑量 Byfavo 作為輔助'],['保留自主呼吸',['IVG'],'優先充分局部麻醉，再使用最低有效鎮靜與 opioid 劑量']];
+ const lab=c=>COMBOS[c].d.map(k=>D[k].name.replace('Remifentanil','Remi').replace('Alfentanil','Alfen')).join('＋');
+ $('sit').innerHTML=SIT.map(([t,cs,n])=>`<li><span>${t}</span><div>${cs.map(c=>c==='IVG'?`<button class="sb" data-mode="ivg" data-go="1" aria-pressed="${S.mode==='ivg'}">切換到 IVG</button>`:`<button class="sb" data-combo="${c}" data-go="1" aria-pressed="${S.combo===c}">${lab(c)}</button>`).join('')}${n?`<small>${n}</small>`:''}</div></li>`).join('');
+ $('cnote').textContent='Propofol 與 Byfavo 都是催眠藥，沒有足夠的止痛作用；三者合用會加強中樞神經與呼吸抑制。';
+ $('cards').innerHTML=COMBOS[S.combo].d.map(k=>{const d=D[k];return `<article class="card" data-cls="${d.cls}">
+  <div class="label"><b>${d.name}</b><span>${d.sub}</span></div>
+  <div class="h">藥液濃度</div><div class="opts">${d.conc.map(([v,t])=>`<button class="opt" data-k="${k}" data-c="${v}"><b>${v} ${d.cu}</b><small>${t}</small></button>`).join('')}
+   <input class="cc" id="${k}-cc" data-k="${k}" type="number" inputmode="decimal" min="0" step="any" placeholder="自訂" aria-label="自訂濃度 ${d.cu}"></div>
+  <div class="h">建議維持劑量（${G()==='ivg'?'IVG':S.mode.toUpperCase()}）</div><div id="${k}-rg"></div>
+  <div class="h">劑量單位</div><div class="seg">${d.units.map((u,i)=>`<button data-k="${k}" data-u="${i}">${u.l}</button>`).join('')}</div>
+  <div class="pair"><div class="io"><label for="${k}-dose">輸注劑量</label><div><input id="${k}-dose" data-k="${k}" data-f="dose" type="number" inputmode="decimal" min="0" step="any"><span id="${k}-du"></span></div></div>
+   <div class="io"><label for="${k}-rate">Pump 速率</label><div><input id="${k}-rate" data-k="${k}" data-f="rate" type="number" inputmode="decimal" min="0" step="any"><span>mL/hr</span></div></div></div>
+  <div class="pump" id="${k}-pump"></div>
+  <div class="h">誘導／追加（依體重與濃度換算）</div><ul class="ind" id="${k}-ind"></ul>
+  <ul class="notes" id="${k}-n"></ul>
+  <details><summary>已輸注量換算</summary><div class="opts"><div class="io" style="flex:1"><div><input id="${k}-vol" data-k="${k}" data-f="vol" type="number" inputmode="decimal" min="0" step="any" placeholder="已輸注 mL" aria-label="已輸注體積 mL"><span>mL</span></div></div></div><div class="vo" id="${k}-vo"></div></details>
+ </article>`}).join('');
+ $('alfcard').hidden=!COMBOS[S.combo].d.includes('alfen');
+ refresh();
+}
+function refresh(){
+ const w=S.wt,g=G(),c=S.combo,act=document.activeElement;
+ const setv=(id,v)=>{const e=$(id);if(e&&e!==act)e.value=v};
+ setv('wt',w);
+ $('wtchips').innerHTML=[40,50,60,70,80].map(v=>`<button class="chip" data-w="${v}" aria-pressed="${w===v}">${v}</button>`).join('');
+ for(const k of COMBOS[c].d){
+  const d=D[k],s=S.d[k],u=d.units[s.u],A=calc(k),sp=spec(g,k,c);
+  document.querySelectorAll(`.opt[data-k="${k}"]`).forEach(b=>b.setAttribute('aria-pressed',+b.dataset.c===s.c));
+  document.querySelectorAll(`.seg [data-k="${k}"]`).forEach(b=>b.setAttribute('aria-pressed',+b.dataset.u===s.u));
+  setv(k+'-cc',d.conc.some(x=>x[0]===s.c)?'':s.c);setv(k+'-dose',fv(s.dose));setv(k+'-rate',isFinite(s.rate)?+s.rate.toFixed(2):'');setv(k+'-vol',s.vol);
+  $(k+'-du').textContent=u.l;
+  $(k+'-rg').innerHTML=sp.r.length?sp.r.map(q=>{const qu=d.units[q.u],ml=x=>r(qu.f(x,w)/s.c,1);
+    const pts=q.lo===q.hi?[q.lo]:[...new Set([q.lo,q.st,+((q.lo+q.hi)/2).toFixed(3),q.hi].filter(x=>x!=null))].sort((a,b)=>a-b);
+    let m='';if(q.u===s.u&&q.hi>q.lo&&isFinite(s.dose)){const p=Math.max(0,Math.min(100,(s.dose-q.lo)/(q.hi-q.lo)*100));m=`<div class="meter"><i style="left:${p}%"></i></div>`}
+    const out=q.u===s.u&&isFinite(s.dose)&&(s.dose<q.lo-1e-9||s.dose>q.hi+1e-9);
+    return `<div class="rg"><div class="t"><span>${rg(q.lo,q.hi,x=>x)} ${qu.l}</span><em>${rg(q.lo,q.hi,ml)} mL/hr</em></div><small>${q.src}</small>
+     <div class="opts">${pts.map(x=>`<button data-k="${k}" data-ru="${q.u}" data-v="${x}" aria-pressed="${q.u===s.u&&Math.abs(x-s.dose)<1e-9}">${x}</button>`).join('')}</div>${m}${out?'<div class="oor">目前劑量超出此參考範圍</div>':''}</div>`}).join('')
+   :`<div class="none">此情境沒有建議的持續輸注劑量，可直接輸入自行滴定的劑量換算。</div>`;
+  const rows=[['每小時',amt(A,d.b)+'/hr'],['每分鐘',amt(A/60,d.b)+'/min']];
+  d.units.forEach((x,i)=>{if(i!==s.u)rows.push(['＝',sm(x.g(A,w))+' '+x.l])});
+  if(d.vial)rows.push(['消耗',sm(A/d.vial)+` 瓶/hr（${d.vial} mg）`]);
+  const kf=u.f(1,1)/s.c;
+  $(k+'-pump').innerHTML=`<div class="big">${isFinite(s.rate)?s.rate.toFixed(2):'—'}<small>mL/hr</small></div><div class="prow">${rows.map(([a,b])=>`<span>${a} <b>${b}</b></span>`).join('')}</div><div class="prow">心算：mL/hr = 劑量${u.nw?'':' × 體重'} × <b>${r(kf,4)}</b></div>`;
+  $(k+'-ind').innerHTML=sp.i.map(q=>{if(q.t==='x')return `<li class="x">${q.l}</li>`;
+   if(q.t==='kg')return `<li><span>${q.l}<br><small style="color:var(--mute)">${rg(q.lo,q.hi,x=>x)} ${d.b}/kg</small></span><b>${rg(q.lo*w,q.hi*w,sm)} ${d.b}<br>${rg(q.lo*w/s.c,q.hi*w/s.c,x=>r(x,2))} mL</b></li>`;
+   if(q.t==='abs')return `<li><span>${q.l}</span><b>${rg(q.lo,q.hi,x=>x)} ${d.b}<br>${rg(q.lo/s.c,q.hi/s.c,x=>r(x,2))} mL</b></li>`;
+   const qu=d.units[q.u];return `<li><span>${q.l}<br><small style="color:var(--mute)">${rg(q.lo,q.hi,x=>x)} ${qu.l}</small></span><b>${rg(qu.f(q.lo,w)/s.c,qu.f(q.hi,w)/s.c,x=>r(x,1))} mL/hr</b></li>`}).join('')||'<li class="x">—</li>';
+  $(k+'-n').innerHTML=sp.n.map(x=>`<li>${x}</li>`).join('');
+  const v=parseFloat(s.vol),t=v*s.c;
+  $(k+'-vo').innerHTML=v>0?`<span>總劑量 ${amt(t,d.b)}</span><span>每公斤 ${sm(t/w)} ${d.b}/kg</span><span>以目前速率約 ${s.rate>0?r(v/s.rate*60,1):'—'} min</span>`:'';
+ }
+ stopTable();
+ const txt=[`${S.mode.toUpperCase()}｜${COMBOS[c].d.map(k=>D[k].name).join(' + ')}｜體重 ${w} kg`].concat(COMBOS[c].d.map(k=>{const s=S.d[k];return `${D[k].name} ${s.c} ${D[k].cu}：${sm(s.dose)} ${D[k].units[s.u].l} → ${isFinite(s.rate)?s.rate.toFixed(2):'—'} mL/hr`})).join('\n');
+ $('sumtxt').textContent=txt;
+ save();
+}
+const tm=m=>{m=((Math.round(m)%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+function stopTable(){
+ const g=G(),end=/^\d\d:\d\d$/.test(S.endt)?+S.endt.slice(0,2)*60+ +S.endt.slice(3):null;
+ const ad=parseFloat(S.adur),row=isFinite(ad)?ALF.find(x=>ad>=x[0]&&ad<x[1]):null;
+ $('stopsub').textContent=(g==='ivg'?'IVG 鎮靜':'全身麻醉')+'｜可在下方輸入預計結束時間';
+ setTimeout(()=>{if(document.activeElement!==$('adur'))$('adur').value=S.adur;if(document.activeElement!==$('endt'))$('endt').value=S.endt});
+ $('stopt').innerHTML=COMBOS[S.combo].d.map(k=>{const o=STOP[g][k];let t='—';
+  if(k==='alfen'){const hi=row?row[4]:(g==='ga'?40:null),lo=row?row[5]:(g==='ga'?20:null);
+   t=hi==null?'輸入輸注時間後估算':end!=null?`${tm(end-hi)}–${tm(end-lo)} 評估停藥`:`結束前 ${lo}–${hi} min`;
+   if(isFinite(ad)&&!row)t='3–4 小時：介於兩列之間，個別評估'}
+  else if(o[1]!=null)t=end!=null?(o[1]?`約 ${tm(end-o[1])} 開始調降`:`約 ${tm(end)}（結束時）`):(o[1]?`結束前 ${o[1]} min`:'接近結束時');
+  return `<tr><td data-l="藥物"><span class="drug" data-cls="${D[k].cls}"><i></i>${D[k].name}</span></td><td data-l="策略">${o[0]}</td><td data-l="預計時間" class="n">${t}</td></tr>`}).join('');
+ $('alft').innerHTML=ALF.map(x=>`<tr class="${row===x?'on':''}"><td>${x[2]}</td><td class="n">${x[3]}</td></tr>`).join('');
+}
+const num=v=>{v=parseFloat(v);return isFinite(v)?v:NaN};
+document.addEventListener('input',e=>{const t=e.target,k=t.dataset.k;
+ if(t.id==='wt'){const v=num(t.value);if(v>0){S.wt=v;refresh()}return}
+ if(t.id==='adur'){S.adur=t.value;refresh();return}
+ if(t.id==='endt'){S.endt=t.value;refresh();return}
+ if(!k)return;const s=S.d[k];
+ if(t.classList.contains('cc')){const v=num(t.value);if(v>0){s.c=v;refresh()}return}
+ const f=t.dataset.f;if(f==='vol')s.vol=t.value;else{s.lead=f;s[f]=num(t.value)}refresh();
+});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const ds=b.dataset,k=ds.k,s=k&&S.d[k];
+ if(ds.mode||ds.combo){if(ds.mode)S.mode=ds.mode;else S.combo=ds.combo;defaults();build();
+  if(ds.go)(ds.mode?$('modes'):$('cards')).scrollIntoView({behavior:'smooth',block:'start'});return}
+ if(ds.w){S.wt=+ds.w}
+ else if(ds.c){s.c=+ds.c}
+ else if(ds.u!=null&&k){const A=calc(k),nu=+ds.u;s.u=nu;s.dose=D[k].units[nu].g(A,S.wt);s.lead='dose'}
+ else if(ds.v!=null&&k){s.u=+ds.ru;s.dose=+ds.v;s.lead='dose'}
+ else if(b.id==='copy'){navigator.clipboard.writeText($('sumtxt').textContent).then(()=>$('cmsg').textContent='已複製',()=>$('cmsg').textContent='此環境無法複製');return}
+ else return;
+ refresh();
+});
+if(!COMBOS[S.combo].d.some(k=>isFinite(S.d[k].dose)))defaults();
+build();
+}
+</script>
+<script>
+if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
+</script>
+</body>
+</html>

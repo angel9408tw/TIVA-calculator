@@ -1,0 +1,16 @@
+{
+  "name": "TIVA 輸注速率計算器",
+  "short_name": "TIVA",
+  "description": "IVG／GM／GE 靜脈麻醉藥物組合、維持劑量與 pump 速率換算，含停藥時間參考。",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1512",
+  "theme_color": "#0d1512",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
